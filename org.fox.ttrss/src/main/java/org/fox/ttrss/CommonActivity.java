@@ -140,6 +140,7 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
     }
 
     protected CustomTabsClient m_customTabClient;
+    private boolean m_customTabServiceBound;
     protected CustomTabsServiceConnection m_customTabServiceConnection = new CustomTabsServiceConnection() {
         @Override
         public void onCustomTabsServiceConnected(ComponentName componentName, CustomTabsClient customTabsClient) {
@@ -202,12 +203,22 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
 
     @Override
     public void onDestroy() {
-
-        if (m_customTabServiceConnection != null) {
-            unbindService(m_customTabServiceConnection);
-        }
-
+        unbindCustomTabsService();
         super.onDestroy();
+    }
+
+    boolean bindCustomTabsService(String packageName) {
+        m_customTabServiceBound = CustomTabsClient.bindCustomTabsService(this,
+                packageName != null ? packageName : "com.android.chrome", m_customTabServiceConnection);
+        return m_customTabServiceBound;
+    }
+
+    void unbindCustomTabsService() {
+        if (m_customTabServiceBound) {
+            unbindService(m_customTabServiceConnection);
+            m_customTabServiceBound = false;
+        }
+        m_customTabClient = null;
     }
 
     @Override
@@ -252,8 +263,7 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
 
         String customTabPackageName = getCustomTabPackageName(this);
 
-        boolean customTabServiceBound = CustomTabsClient.bindCustomTabsService(this, customTabPackageName != null ?
-                customTabPackageName : "com.android.chrome", m_customTabServiceConnection);
+        boolean customTabServiceBound = bindCustomTabsService(customTabPackageName);
 
         Log.d(TAG, "customTabServiceBound=" + customTabServiceBound + "; package name=" + customTabPackageName);
 
@@ -374,7 +384,7 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
                                 }
 
                                 Uri shareUri = FileProvider.getUriForFile(CommonActivity.this,
-                                        "org.fox.ttrss.SharedFileProvider", file);
+                                        getPackageName() + ".SharedFileProvider", file);
 
                                 Intent intent = new Intent(android.content.Intent.ACTION_SEND);
                                 intent.putExtra(Intent.EXTRA_STREAM, shareUri);
