@@ -84,7 +84,6 @@ public abstract class CommonShareActivity extends CommonActivity {
                 @Override
                 protected void onLoginFailed(int requestId, ApiRequest ar) {
                     toast(ar.getErrorMessage());
-                    setProgressBarIndeterminateVisibility(false);
                 }
 
                 @Override
@@ -100,6 +99,7 @@ public abstract class CommonShareActivity extends CommonActivity {
         }
     }
 
+    @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == R.id.preferences) {
             Intent intent = new Intent(CommonShareActivity.this,

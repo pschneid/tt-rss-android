@@ -12,6 +12,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 public class LogcatActivity extends CommonActivity {
@@ -65,19 +66,23 @@ public class LogcatActivity extends CommonActivity {
     private void refresh() {
         m_items.clear();
 
+        Process process = null;
         try {
-            Process process = Runtime.getRuntime().exec("logcat -d -t " + MAX_LOG_ENTRIES);
-            BufferedReader bufferedReader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream()));
+            process = Runtime.getRuntime().exec("logcat -d -t " + MAX_LOG_ENTRIES);
 
-            String line;
+            try (BufferedReader bufferedReader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
 
-            while ((line = bufferedReader.readLine()) != null) {
-                m_items.add(0, line);
+                String line;
+
+                while ((line = bufferedReader.readLine()) != null) {
+                    m_items.add(0, line);
+                }
             }
-
         } catch (Exception e) {
             m_items.add(e.toString());
+        } finally {
+            if (process != null) process.destroy();
         }
 
         if (m_adapter != null) m_adapter.notifyDataSetChanged();
@@ -96,7 +101,7 @@ public class LogcatActivity extends CommonActivity {
         int id = item.getItemId();
 
         if (id == android.R.id.home) {
-            onBackPressed();
+            getOnBackPressedDispatcher().onBackPressed();
             return true;
         } else if (id == R.id.logcat_copy) {
             shareLogcat();

@@ -5,8 +5,8 @@ import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.Display;
 import android.view.LayoutInflater;
 import android.view.Surface;
 import android.view.TextureView;
@@ -25,7 +25,9 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
     String m_url;
     String m_coverUrl;
     MediaPlayer m_mediaPlayer;
+    Surface m_surface;
 
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
@@ -88,7 +90,7 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                Surface s = new Surface(surface);
+                m_surface = new Surface(surface);
 
                 m_mediaPlayer = new MediaPlayer();
 
@@ -149,7 +151,7 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
                     }
                 });
 
-                m_mediaPlayer.setSurface(s);
+                m_mediaPlayer.setSurface(m_surface);
 
                 try {
                     m_mediaPlayer.setDataSource(m_url);
@@ -186,6 +188,10 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
+                if (m_surface != null) {
+                    m_surface.release();
+                    m_surface = null;
+                }
                 return false;
             }
 
@@ -212,9 +218,9 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
 
         int actionBarHeight = m_activity.isPortrait() ? m_activity.getSupportActionBar().getHeight() : 0;
 
-        Display display = m_activity.getWindowManager().getDefaultDisplay();
-        float containerWidth = display.getWidth();
-        float containerHeight = display.getHeight() - rectangle.top - actionBarHeight;
+        DisplayMetrics metrics = m_activity.getResources().getDisplayMetrics();
+        float containerWidth = metrics.widthPixels;
+        float containerHeight = metrics.heightPixels - rectangle.top - actionBarHeight;
 
         // set dimensions to surfaceView's layout params (maintaining aspect ratio)
         android.view.ViewGroup.LayoutParams lp = surfaceView.getLayoutParams();

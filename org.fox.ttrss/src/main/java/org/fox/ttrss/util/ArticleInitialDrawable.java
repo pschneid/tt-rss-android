@@ -10,6 +10,8 @@ import android.graphics.drawable.shapes.Shape;
 
 import androidx.annotation.NonNull;
 
+import java.util.Locale;
+
 public final class ArticleInitialDrawable extends ShapeDrawable {
     private static final int[] COLORS = {
             0xfff16364, 0xfff58559, 0xfff9a43e,
@@ -30,7 +32,7 @@ public final class ArticleInitialDrawable extends ShapeDrawable {
     }
 
     public static ArticleInitialDrawable forTitle(@NonNull String title) {
-        String initial = title.isEmpty() ? "?" : title.substring(0, 1).toUpperCase();
+        String initial = title.isEmpty() ? "?" : title.substring(0, 1).toUpperCase(Locale.getDefault());
         int colorIndex = (int) (Math.abs((long) title.hashCode()) % COLORS.length);
         return new ArticleInitialDrawable(initial, COLORS[colorIndex]);
     }

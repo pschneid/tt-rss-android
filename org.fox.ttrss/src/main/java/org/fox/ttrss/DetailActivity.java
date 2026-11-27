@@ -3,17 +3,19 @@ package org.fox.ttrss;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.IntentCompat;
 import androidx.fragment.app.FragmentTransaction;
-import androidx.preference.PreferenceManager;
 
 import com.google.android.material.bottomappbar.BottomAppBar;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -21,21 +23,20 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import org.fox.ttrss.types.Article;
 import org.fox.ttrss.types.Feed;
 
+import java.util.List;
+
 public class DetailActivity extends OnlineActivity implements HeadlinesEventListener {
     private static final String TAG = DetailActivity.class.getSimpleName();
     protected BottomAppBar m_bottomAppBar;
-
-    protected SharedPreferences m_prefs;
+    private TextView m_articleCounter;
 
     @SuppressLint("NewApi")
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        m_prefs = PreferenceManager
-                .getDefaultSharedPreferences(getApplicationContext());
-
-        setAppTheme(m_prefs);
-
         super.onCreate(savedInstanceState);
+
+        setOpenActivityTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        setCloseActivityTransition(R.anim.slide_in_left, R.anim.slide_out_right);
 
         if (m_prefs.getBoolean("force_phone_layout", false)) {
             setContentView(R.layout.activity_detail_phone);
@@ -49,6 +50,18 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
         getSupportActionBar().setHomeButtonEnabled(true);
 
         setSmallScreen(findViewById(R.id.sw600dp_anchor) == null);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                Intent resultIntent = new Intent();
+
+                setResult(Activity.RESULT_OK, resultIntent);
+
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        });
 
         Application.getInstance().load(savedInstanceState);
 
@@ -117,6 +130,27 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
             }
         }
 
+        m_articleCounter = findViewById(R.id.detail_article_counter);
+
+        if (m_bottomAppBar != null && m_articleCounter != null) {
+            if (!m_prefs.getBoolean("enable_article_fab", true)) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) m_articleCounter.getLayoutParams();
+                lp.setMarginEnd(getResources().getDimensionPixelSize(R.dimen.article_counter_margin_end_no_fab));
+                m_articleCounter.setLayoutParams(lp);
+            }
+
+            // counter lives outside of the bar (menu is start-aligned there), so follow it when it hides on scroll
+            m_bottomAppBar.getViewTreeObserver().addOnPreDrawListener(() -> {
+                m_articleCounter.setTranslationY(m_bottomAppBar.getTranslationY());
+                return true;
+            });
+
+            ArticleModel model = Application.getArticlesModel();
+
+            model.getArticles().observe(this, articles -> updateArticleCounter());
+            model.getActive().observe(this, article -> updateArticleCounter());
+        }
+
         if (savedInstanceState == null) {
             Intent i = getIntent();
 
@@ -134,13 +168,11 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
 
                     tmpFeed = new Feed(feedId, feedTitle, isCat);
                 } else {
-                    tmpFeed = i.getParcelableExtra("feed");
+                    tmpFeed = IntentCompat.getParcelableExtra(i, "feed", Feed.class);
                 }
 
                 final Feed activeFeed = tmpFeed;
                 final int openedArticleId = i.getIntExtra("openedArticleId", 0);
-                final String searchQuery = i.getStringExtra("searchQuery");
-
                 setActiveFeed(activeFeed);
 
                 FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
@@ -194,6 +226,32 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
         }
     }
 
+    private void updateArticleCounter() {
+        ArticleModel model = Application.getArticlesModel();
+        List<Article> articles = model.getArticles().getValue();
+        Article active = model.getActive().getValue();
+
+        int position = 0;
+        int total = 0;
+
+        for (Article article : articles) {
+            // skip special entries like the headlines footer
+            if (article.id < 0) continue;
+
+            total++;
+
+            if (article.equals(active))
+                position = total;
+        }
+
+        if (position > 0) {
+            m_articleCounter.setText(getString(R.string.article_counter, position, total));
+            m_articleCounter.setVisibility(View.VISIBLE);
+        } else {
+            m_articleCounter.setVisibility(View.GONE);
+        }
+    }
+
     @Override
     protected void loginSuccess(boolean refresh) {
         Log.d(TAG, "loginSuccess");
@@ -213,7 +271,7 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
-            onBackPressed();
+            getOnBackPressedDispatcher().onBackPressed();
             return true;
         }
         Log.d(TAG, "onOptionsItemSelected, unhandled id=" + item.getItemId());
@@ -241,6 +299,7 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
 
     @Override
     public void onArticleSelected(Article article) {
+        if (article == null || article.id < 0) return;
 
         Article articleClone = new Article(article);
 
@@ -270,25 +329,11 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
     }
 
     @Override
-    public void onBackPressed() {
-        Intent resultIntent = new Intent();
-
-        setResult(Activity.RESULT_OK, resultIntent);
-
-        try {
-            super.onBackPressed();
-        } catch (IllegalStateException e) {
-            // java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
-            e.printStackTrace();
-        }
-    }
-
-    @Override
     public void onPause() {
         super.onPause();
 
         if (isFinishing()) {
-            overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
+            overridePendingTransitionCompat(R.anim.slide_in_left, R.anim.slide_out_right);
         }
 
     }

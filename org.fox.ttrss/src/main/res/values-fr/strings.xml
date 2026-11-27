@@ -153,7 +153,7 @@
     <string name="error_feed_already_exists_">Erreur : le flux existe déjà.</string>
     <string name="error_invalid_url">Erreur : URL incorrecte.</string>
     <string name="error_url_is_an_html_page_no_feeds_found">Erreur : l\'URL est une page HTML, aucun flux trouvé.</string>
-    <string name="error_url_contains_multiple_feeds">Erreur : l\'URL contient plusieurs flux.</string>
+    <string name="error_url_contains_multiple_feeds">Erreur : l\'URL contient plusieurs flux</string>
     <string name="error_could_not_download_url">Erreur : Impossible de télécharger l\'URL</string>
     <string name="headlines_view_mode">Changer la vue</string>
     <string name="headlines_set_view_mode">Définir la vue</string>
@@ -220,7 +220,7 @@
     <string name="prefs_widget_show_fresh_summary">Afficher le nombre d\'articles récents plutôt que le total d\'articles non lus</string>
     <string name="prefs_widget">Widget</string>
     <string name="title_activity_video_player">Lecteur Vidéo</string>
-    <string name="hello_world">Hello world!</string>
+    <string name="hello_world">Bonjour le monde !</string>
     <string name="action_settings">Paramètres</string>
     <string name="video_player_share">Partager la vidéo</string>
     <string name="video_player_open">Ouvrir la vidéo</string>
@@ -316,4 +316,20 @@
     <string name="article_enable_javascript_summary">Certains lecteurs vidéo basés sur Iframe ont besoin de JavaScript, activez avec prudence</string>
     <string name="confirm_catchup_above_title">Marquer tous les articles au dessus de \"%1s\" comme lus ?</string>
     <string name="headline_display_mode_split">Afficher l’image à gauche et le texte à droite</string>
+    <string name="headline_display_mode_compact_feed_images">Compact (images du flux)</string>
+    <string name="move_between_articles">Passer d\'un article à l\'autre</string>
+    <string name="move_between_articles_long">Naviguez entre les articles en faisant glisser votre doigt vers la gauche ou la droite</string>
+    <string name="prefs_preferred_browser">Navigateur préféré</string>
+    <string name="prefs_preferred_browser_summary">Choisissez le navigateur qui ouvre les liens externes. Sélectionner un navigateur spécifique désactive l\'aperçu rapide (onglets personnalisés).</string>
+    <string name="prefs_preferred_browser_default">Par défaut du système</string>
+    <string name="prefs_backup">Sauvegarde</string>
+    <string name="prefs_export_settings">Export de la configuration</string>
+    <string name="prefs_export_settings_summary">Sauvegarde de la configuration, avec les mots de passe, dans un fichier</string>
+    <string name="prefs_import_settings">Import de la configuration</string>
+    <string name="prefs_import_settings_summary">Remplacement de la configuration actuelle par celle d\'un fichier exporté</string>
+    <string name="settings_exported">Configuration exportée</string>
+    <string name="settings_imported">Configuration importée</string>
+    <string name="settings_export_failed">Échec de l\'export de la configuration : %1$s</string>
+    <string name="settings_import_failed">Échec de l\'import de la configuration : %1$s</string>
+    <string name="local_network_denied">L\'autorisation « Appareils à proximité » est nécessaire pour accéder à un serveur de votre réseau local</string>
 </resources>

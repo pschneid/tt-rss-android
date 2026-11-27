@@ -33,7 +33,7 @@
 
                 <TextView
                     android:id="@+id/title"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:textColor="?colorPrimary"
@@ -127,7 +127,7 @@
                             android:id="@+id/note"
                             tools:text="Article note (if any...)"
                             android:layout_gravity="center_vertical"
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:textColor="?colorOnTertiaryContainer"
@@ -150,7 +150,7 @@
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <com.telefonica.nestedscrollwebview.NestedScrollWebView
+    <org.fox.ttrss.ZoomableNestedScrollWebView
         android:id="@+id/article_content"
         app:layout_behavior="@string/appbar_scrolling_view_behavior"
         android:layout_width="match_parent"

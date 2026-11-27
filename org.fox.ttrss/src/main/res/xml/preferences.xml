@@ -11,7 +11,7 @@
         </EditTextPreference>
         <EditTextPreference
             android:key="password"
-            android:password="true"
+            android:inputType="textPassword"
             android:singleLine="true"
             android:title="@string/password" >
         </EditTextPreference>
@@ -187,6 +187,11 @@
             android:title="@string/use_volume_keys" />
         <SwitchPreferenceCompat
             android:defaultValue="true"
+            android:key="move_between_articles"
+            android:summary="@string/move_between_articles_long"
+            android:title="@string/move_between_articles" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
             android:key="enable_article_fab"
             android:summary="@string/prefs_enable_fab_long"
             android:title="@string/prefs_enable_fab" />
@@ -197,6 +202,11 @@
             android:title="@string/article_enable_javascript" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/prefs_opening_links" >
+        <ListPreference
+            android:defaultValue=""
+            android:key="preferred_browser"
+            android:summary="@string/prefs_preferred_browser_summary"
+            android:title="@string/prefs_preferred_browser" />
         <SwitchPreferenceCompat
             android:defaultValue="true"
             android:key="enable_custom_tabs"
@@ -244,6 +254,18 @@
             android:defaultValue="false"
             android:key="transport_debugging"
             android:title="@string/transport_debugging" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/prefs_backup" >
+        <Preference
+            android:key="export_settings"
+            android:summary="@string/prefs_export_settings_summary"
+            android:title="@string/prefs_export_settings" />
+
+        <Preference
+            android:key="import_settings"
+            android:summary="@string/prefs_import_settings_summary"
+            android:title="@string/prefs_import_settings" />
     </PreferenceCategory>
 
     <Preference

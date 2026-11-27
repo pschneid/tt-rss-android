@@ -14,6 +14,7 @@
         <item>@string/headline_display_mode_no_images</item>
         <item>@string/headline_display_mode_compact</item>
         <item>@string/headline_display_mode_compact_noimages</item>
+        <item>@string/headline_display_mode_compact_feed_images</item>
         <item>@string/headline_display_mode_split</item>
     </string-array>
     <string-array name="headline_mode_values" translatable="false">
@@ -21,17 +22,8 @@
         <item>HL_NOIMAGES</item>
         <item>HL_COMPACT</item>
         <item>HL_COMPACT_NOIMAGES</item>
+        <item>HL_COMPACT_FEED_IMAGES</item>
         <item>HL_SPLIT</item>
-    </string-array>
-    <string-array name="pref_offline_amounts" translatable="false">
-        <item>150</item>
-        <item>250</item>
-        <item>500</item>
-        <item>1000</item>
-        <item>1500</item>
-        <item>2000</item>
-        <item>5000</item>
-        <item>10000</item>
     </string-array>
     <string-array name="pref_widget_update_intervals" translatable="false">
         <item>10</item>

@@ -1,22 +1,21 @@
 package org.fox.ttrss;
 
-import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.graphics.Point;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.text.Html;
+import android.os.Looper;
 import android.transition.Fade;
 import android.transition.Transition;
 import android.util.DisplayMetrics;
@@ -25,14 +24,12 @@ import android.util.Size;
 import android.util.TypedValue;
 import android.view.ContextMenu;
 import android.view.ContextMenu.ContextMenuInfo;
-import android.view.Display;
 import android.view.LayoutInflater;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.AdapterView.AdapterContextMenuInfo;
 import android.widget.CheckBox;
@@ -46,6 +43,8 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.os.BundleCompat;
+import androidx.core.text.HtmlCompat;
 import androidx.core.view.ViewCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.preference.PreferenceManager;
@@ -57,14 +56,16 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.target.DrawableImageViewTarget;
-import com.bumptech.glide.request.target.SimpleTarget;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -83,8 +84,10 @@ import org.jsoup.nodes.Element;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.TimeZone;
 
 public class HeadlinesFragment extends androidx.fragment.app.Fragment {
@@ -179,6 +182,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
     }
 
     // all onContextItemSelected are invoked in sequence so we might get a context menu for headlines, etc
+    @Override
     public boolean onContextItemSelected(MenuItem item) {
         AdapterContextMenuInfo info = (AdapterContextMenuInfo) item
                 .getMenuInfo();
@@ -230,13 +234,11 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         super.onCreate(savedInstanceState);
 
         if (savedInstanceState != null) {
-            m_feed = savedInstanceState.getParcelable("m_feed");
+            m_feed = BundleCompat.getParcelable(savedInstanceState, "m_feed", Feed.class);
             m_searchQuery = savedInstanceState.getString("m_searchQuery");
             m_compactLayoutMode = savedInstanceState.getBoolean("m_compactLayoutMode");
             m_splitLayoutMode = savedInstanceState.getBoolean("m_splitLayoutMode");
         }
-
-        setRetainInstance(true);
 
         Glide.get(getContext()).clearMemory();
     }
@@ -259,14 +261,11 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
 
-        if ("HL_COMPACT".equals(headlineMode) || "HL_COMPACT_NOIMAGES".equals(headlineMode))
+        if ("HL_COMPACT".equals(headlineMode) || "HL_COMPACT_NOIMAGES".equals(headlineMode) || "HL_COMPACT_FEED_IMAGES".equals(headlineMode))
             m_compactLayoutMode = true;
 
         if ("HL_SPLIT".equals(headlineMode))
             m_splitLayoutMode = true;
-
-        DisplayMetrics metrics = new DisplayMetrics();
-        getActivity().getWindowManager().getDefaultDisplay().getMetrics(metrics);
 
         View view = inflater.inflate(R.layout.fragment_headlines, container, false);
 
@@ -288,7 +287,12 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         m_adapter = new ArticleListAdapter();
         m_list.setAdapter(m_adapter);
 
-        if (savedInstanceState == null && Application.getArticles().isEmpty()) {
+        // Refresh whenever the in-memory article list is empty. Previously this
+        // was gated on `savedInstanceState == null` to avoid double-fetching on
+        // rotation, but that also suppressed the refresh after process death,
+        // when Android restores the activity with a saved Bundle even though
+        // ArticleModel has been reconstructed empty.
+        if (Application.getArticles().isEmpty()) {
             refresh(false);
         }
 
@@ -370,7 +374,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         }
 
-        m_list.setOnScrollListener(new RecyclerView.OnScrollListener() {
+        m_list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
                 super.onScrollStateChanged(recyclerView, newState);
@@ -387,7 +391,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                         m_readArticles.clear();
 
-                        new Handler().postDelayed(() -> m_activity.refresh(false), 100);
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> m_activity.refresh(false), 100);
                     }
                 }
             }
@@ -430,8 +434,8 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                     final Feed feedToLoad = m_feed;
 
                     // this has to be dispatched delayed, consequent adapter updates are forbidden in scroll handler
-                    new Handler().postDelayed(() -> {
-                        if (feedToLoad == m_feed) {
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (feedToLoad.equals(m_feed)) {
                             refresh(true);
                         }
                     }, 250);
@@ -477,8 +481,8 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                         final Feed feedToLoad = m_feed;
 
                         // this has to be dispatched delayed, consequent adapter updates are forbidden in scroll handler
-                        new Handler().postDelayed(() -> {
-                            if (feedToLoad == m_feed) {
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            if (feedToLoad.equals(m_feed)) {
                                 refresh(true);
                             }
                         }, 250);
@@ -496,7 +500,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                 Log.d(TAG, "observed headlines last update=" + lastUpdate + " article count=" + tmp.size());
 
-                if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+                if (!tmp.isEmpty() && m_prefs.getBoolean("headlines_mark_read_scroll", false))
                     tmp.add(new Article(Article.TYPE_AMR_FOOTER));
 
                 final boolean appended = model.getAppend();
@@ -542,7 +546,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
             List<Article> tmp = new ArrayList<>(articles);
 
-            if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+            if (!tmp.isEmpty() && m_prefs.getBoolean("headlines_mark_read_scroll", false))
                 tmp.add(new Article(Article.TYPE_AMR_FOOTER));
 
             m_adapter.submitList(tmp);
@@ -563,11 +567,11 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
     }
 
     @Override
-    public void onAttach(Activity activity) {
-        super.onAttach(activity);
+    public void onAttach(Context context) {
+        super.onAttach(context);
         m_prefs = PreferenceManager.getDefaultSharedPreferences(getActivity().getApplicationContext());
-        m_activity = (OnlineActivity) activity;
-        m_listener = (HeadlinesEventListener) activity;
+        m_activity = (OnlineActivity) context;
+        m_listener = (HeadlinesEventListener) context;
     }
 
     public void refresh(final boolean append) {
@@ -610,6 +614,22 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         public TextureView flavorVideoView;
         public MaterialButton attachmentsView;
         public TextView linkHost;
+        private long imageGeneration;
+        Target<Size> flavorSizeTarget;
+
+        void clearImages(RequestManager requests) {
+            // Invalidate callbacks before clearing: clear() can synchronously
+            // deliver progress-target cleanup callbacks for the previous row.
+            imageGeneration++;
+            if (flavorSizeTarget != null) {
+                requests.clear(flavorSizeTarget);
+                flavorSizeTarget = null;
+            }
+            if (flavorImageView != null)
+                requests.clear(flavorImageView);
+            if (textImage != null)
+                requests.clear(textImage);
+        }
 
         public ArticleViewHolder(View v) {
             super(v);
@@ -641,13 +661,15 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         }
     }
 
-    private static class FlavorProgressTarget<Z> extends ProgressTarget<String, Z> {
+    static class FlavorProgressTarget<Z> extends ProgressTarget<String, Z> {
         private final ArticleViewHolder holder;
+        private final long imageGeneration;
 
         public FlavorProgressTarget(Target<Z> target, String model, ArticleViewHolder holder) {
             super(target);
             setModel(model);
             this.holder = holder;
+            imageGeneration = holder.imageGeneration;
         }
 
         @Override
@@ -657,6 +679,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         @Override
         protected void onConnecting() {
+            if (imageGeneration != holder.imageGeneration) return;
             holder.flavorImageHolder.setVisibility(View.VISIBLE);
 
             holder.flavorImageLoadingBar.setIndeterminate(true);
@@ -665,6 +688,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         @Override
         protected void onDownloading(long bytesRead, long expectedLength) {
+            if (imageGeneration != holder.imageGeneration) return;
             holder.flavorImageHolder.setVisibility(View.VISIBLE);
 
             holder.flavorImageLoadingBar.setIndeterminate(false);
@@ -673,6 +697,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         @Override
         protected void onDownloaded() {
+            if (imageGeneration != holder.imageGeneration) return;
             holder.flavorImageHolder.setVisibility(View.VISIBLE);
 
             holder.flavorImageLoadingBar.setIndeterminate(true);
@@ -680,6 +705,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         @Override
         protected void onDelivered() {
+            if (imageGeneration != holder.imageGeneration) return;
             holder.flavorImageHolder.setVisibility(View.VISIBLE);
 
             holder.flavorImageLoadingBar.setVisibility(View.INVISIBLE);
@@ -715,10 +741,10 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
             if (m_flavorImageEnabled) {
                 if (m_prefs.getBoolean("headline_images_wifi_only", false)) {
                     // why do i have to get this service every time instead of using a member variable :(
-                    NetworkInfo wifi = m_cmgr.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
+                    NetworkCapabilities capabilities = m_cmgr.getNetworkCapabilities(m_cmgr.getActiveNetwork());
 
-                    if (wifi != null)
-                        return wifi.isConnected();
+                    if (capabilities != null)
+                        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
 
                 } else {
                     return true;
@@ -737,11 +763,9 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         public ArticleListAdapter() {
             super(new ArticleDiffItemCallback());
 
-            Display display = m_activity.getWindowManager().getDefaultDisplay();
-            Point size = new Point();
-            display.getSize(size);
-            m_screenHeight = size.y;
-            m_screenWidth = size.x;
+            DisplayMetrics metrics = m_activity.getResources().getDisplayMetrics();
+            m_screenHeight = metrics.heightPixels;
+            m_screenWidth = metrics.widthPixels;
 
             String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
             m_flavorImageEnabled = "HL_DEFAULT".equals(headlineMode) || "HL_COMPACT".equals(headlineMode) || "HL_SPLIT".equals(headlineMode);
@@ -787,6 +811,11 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
             ArticleViewHolder holder = new ArticleViewHolder(v);
 
+            // The scroll spacer is not an article and must not open one or
+            // display its context menu when tapped or long-pressed.
+            if (viewType == VIEW_AMR_FOOTER)
+                return holder;
+
             // set on click handlers once when view is created
 
             holder.view.setOnClickListener(view -> {
@@ -828,7 +857,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                     if (position != -1) {
                         Article article = m_adapter.getItem(position);
-                        openGalleryForType(article, holder, holder.flavorImageView);
+                        openGalleryForType(article);
                     }
                 });
             }
@@ -961,7 +990,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                     if (position != -1) {
                         Article article = getItem(position);
 
-                        openGalleryForType(article, holder, holder.textImage);
+                        openGalleryForType(article);
                     }
 
                     return true;
@@ -1013,8 +1042,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         public void onViewRecycled(@NonNull ArticleViewHolder holder) {
             super.onViewRecycled(holder);
 
-            if (holder.flavorImageView != null)
-                Glide.with(HeadlinesFragment.this).clear(holder.flavorImageView);
+            holder.clearImages(Glide.with(HeadlinesFragment.this));
         }
 
         @Override
@@ -1048,6 +1076,8 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                             break;
                         case SCORE:
                             updateScoreView(article, holder);
+                            break;
+                        case NOTE:
                             break;
                     }
                 }
@@ -1095,12 +1125,12 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         @Override
         public void onBindViewHolder(@NonNull final ArticleViewHolder holder, int position) {
+            holder.clearImages(Glide.with(HeadlinesFragment.this));
             Article article = getItem(position);
 
             if (article.id == Article.TYPE_AMR_FOOTER && m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
-                WindowManager wm = (WindowManager) m_activity.getSystemService(Context.WINDOW_SERVICE);
-                Display display = wm.getDefaultDisplay();
-                int screenHeight = (int) (display.getHeight() * 1.5);
+                DisplayMetrics metrics = m_activity.getResources().getDisplayMetrics();
+                int screenHeight = (int) (metrics.heightPixels * 1.5);
 
                 holder.view.setLayoutParams(new ListView.LayoutParams(ListView.LayoutParams.MATCH_PARENT, screenHeight));
             }
@@ -1161,7 +1191,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
 					holder.flavorVideoView.setOnLongClickListener(v -> {
                         releaseSurface();
-                        openGalleryForType(article, holder, holder.flavorImageView);
+                        openGalleryForType(article);
                         return true;
                     });
 
@@ -1252,14 +1282,14 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                     });
 
 				} else {
-					holder.flavorImageView.setOnClickListener(view -> openGalleryForType(article, holder, holder.flavorImageView));
+					holder.flavorImageView.setOnClickListener(view -> openGalleryForType(article));
 				} */
             }
         }
 
         private void updateTitleView(final Article article, final ArticleViewHolder holder) {
             if (holder.titleView != null) {
-                holder.titleView.setText(Html.fromHtml(article.title));
+                holder.titleView.setText(HtmlCompat.fromHtml(article.title, HtmlCompat.FROM_HTML_MODE_LEGACY));
                 holder.titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(21, m_headlineFontSize + 3));
             }
 
@@ -1284,12 +1314,18 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                 DateFormat df;
 
-                if (now.getYear() == d.getYear() && now.getMonth() == d.getMonth() && now.getDay() == d.getDay()) {
-                    df = new SimpleDateFormat("HH:mm");
+                Calendar nowCal = Calendar.getInstance();
+                Calendar dCal = Calendar.getInstance();
+                dCal.setTime(d);
+
+                if (nowCal.get(Calendar.YEAR) == dCal.get(Calendar.YEAR)
+                        && nowCal.get(Calendar.MONTH) == dCal.get(Calendar.MONTH)
+                        && nowCal.get(Calendar.DAY_OF_MONTH) == dCal.get(Calendar.DAY_OF_MONTH)) {
+                    df = new SimpleDateFormat("HH:mm", Locale.getDefault(Locale.Category.FORMAT));
                 } else if (article.updated > half_a_year_ago) {
-                    df = new SimpleDateFormat("MMM dd");
+                    df = new SimpleDateFormat("MMM dd", Locale.getDefault(Locale.Category.FORMAT));
                 } else {
-                    df = new SimpleDateFormat("MMM yyyy");
+                    df = new SimpleDateFormat("MMM yyyy", Locale.getDefault(Locale.Category.FORMAT));
                 }
 
                 df.setTimeZone(TimeZone.getDefault());
@@ -1423,6 +1459,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         }
 
         private void loadFlavorImage(final Article article, final ArticleViewHolder holder, final int maxImageHeight) {
+            final long imageGeneration = holder.imageGeneration;
             Glide.with(HeadlinesFragment.this)
                     .load(article.flavorImageUri)
                     .transition(DrawableTransitionOptions.withCrossFade())
@@ -1432,6 +1469,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                     .listener(new RequestListener<Drawable>() {
                         @Override
                         public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
+                            if (imageGeneration != holder.imageGeneration) return true;
                             holder.flavorImageHolder.setVisibility(View.GONE);
 
                             holder.flavorImageView.setVisibility(View.GONE);
@@ -1442,6 +1480,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                         @Override
                         public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
+                            if (imageGeneration != holder.imageGeneration) return true;
                             holder.flavorImageHolder.setVisibility(View.VISIBLE);
 
                             holder.flavorImageView.setVisibility(View.VISIBLE);
@@ -1456,9 +1495,13 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
         }
 
         private void checkImageAndLoad(final Article article, final ArticleViewHolder holder, final int maxImageHeight) {
-            FlavorProgressTarget<Size> flavorProgressTarget = new FlavorProgressTarget<>(new SimpleTarget<Size>() {
+            final long imageGeneration = holder.imageGeneration;
+            FlavorProgressTarget<Size> flavorProgressTarget = new FlavorProgressTarget<>(new CustomTarget<Size>() {
                 @Override
                 public void onResourceReady(@NonNull Size resource, @Nullable com.bumptech.glide.request.transition.Transition<? super Size> transition) {
+                    // The size request is independent of the ImageView request.
+                    // Never start an old article's image load in a rebound row.
+                    if (imageGeneration != holder.imageGeneration) return;
 
                     if (BuildConfig.DEBUG)
                         Log.d(TAG, "got resource of " + resource.getWidth() + "x" + resource.getHeight());
@@ -1477,8 +1520,13 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                         holder.flavorImageOverflow.setVisibility(View.VISIBLE);
                     }
                 }
+
+                @Override
+                public void onLoadCleared(@Nullable Drawable placeholder) {
+                }
             }, article.flavorImageUri, holder);
 
+            holder.flavorSizeTarget = flavorProgressTarget;
             Glide.with(HeadlinesFragment.this)
                     .as(Size.class)
                     .load(article.flavorImageUri)
@@ -1500,24 +1548,49 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
         private void updateTextCheckedState(final Article article, final ArticleViewHolder holder) {
             if (article.selected) {
+                Glide.with(HeadlinesFragment.this).clear(holder.textImage);
                 holder.textImage.setImageDrawable(new ArticleInitialDrawable("", 0xff616161));
                 holder.textChecked.setVisibility(View.VISIBLE);
             } else {
                 final Drawable textDrawable = ArticleInitialDrawable.forTitle(article.title);
 
-                holder.textImage.setImageDrawable(textDrawable);
+                String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
 
-                if (!canShowFlavorImage() || article.flavorImage == null) {
+                if ("HL_COMPACT_FEED_IMAGES".equals(headlineMode) && article.feed_id > 0) {
+                    String faviconUrl = m_prefs.getString("ttrss_url", "").trim()
+                            + "/public.php?op=feed_icon&id=" + article.feed_id;
+
+                    // use a solid background so transparent parts of the favicon
+                    // don't reveal the underlying letter drawable
+                    final Drawable faviconBackground = new ColorDrawable(m_colorSurface);
+
+                    holder.textImage.setImageDrawable(faviconBackground);
+
+                    Glide.with(HeadlinesFragment.this)
+                            .load(faviconUrl)
+                            .transition(DrawableTransitionOptions.withCrossFade())
+                            .placeholder(faviconBackground)
+                            .error(R.drawable.baseline_rss_feed_24)
+                            .diskCacheStrategy(DiskCacheStrategy.ALL)
+                            .skipMemoryCache(false)
+                            .into(holder.textImage);
+                } else if (!canShowFlavorImage() || article.flavorImage == null) {
+                    Glide.with(HeadlinesFragment.this).clear(holder.textImage);
                     holder.textImage.setImageDrawable(textDrawable);
                 } else {
-                    Glide.with(HeadlinesFragment.this)
+                    holder.textImage.setImageDrawable(textDrawable);
+
+                    RequestBuilder<Drawable> flavorImageRequest = Glide.with(HeadlinesFragment.this)
                             .load(article.flavorImageUri)
                             .transition(DrawableTransitionOptions.withCrossFade())
                             .placeholder(textDrawable)
-                            .thumbnail(0.5f)
+                            .error(R.drawable.baseline_rss_feed_24)
                             .apply(RequestOptions.circleCropTransform())
                             .diskCacheStrategy(DiskCacheStrategy.ALL)
-                            .skipMemoryCache(false)
+                            .skipMemoryCache(false);
+
+                    flavorImageRequest
+                            .thumbnail(flavorImageRequest.clone().sizeMultiplier(0.5f))
                             .into(holder.textImage);
                 }
 
@@ -1525,7 +1598,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
             }
         }
 
-        private void openGalleryForType(final Article article, final ArticleViewHolder holder, final View transitionView) {
+        private void openGalleryForType(final Article article) {
             //Log.d(TAG, "openGalleryForType: " + article + " " + holder + " " + transitionView);
 
             if (article.flavorImage != null) {
@@ -1630,7 +1703,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
     private void syncToSharedArticles() {
         List<Article> tmp = new ArrayList<>(Application.getArticles());
 
-        if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+        if (!tmp.isEmpty() && m_prefs.getBoolean("headlines_mark_read_scroll", false))
             tmp.add(new Article(Article.TYPE_AMR_FOOTER));
 
         m_adapter.submitList(tmp);
@@ -1665,7 +1738,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                 Log.d(TAG, "marking articles as read, count=" + m_readArticles.size());
                 m_activity.setArticlesUnread(new ArrayList<>(m_readArticles), Article.UPDATE_SET_FALSE);
                 m_readArticles.clear();
-                new Handler().postDelayed(() -> m_activity.refresh(false), 100);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> m_activity.refresh(false), 100);
             }
         }
     }

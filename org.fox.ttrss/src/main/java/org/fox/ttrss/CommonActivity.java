@@ -7,14 +7,18 @@ import android.app.Dialog;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +26,6 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.Display;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.CheckBox;
@@ -37,19 +40,18 @@ import androidx.browser.customtabs.CustomTabsClient;
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.browser.customtabs.CustomTabsServiceConnection;
 import androidx.browser.customtabs.CustomTabsSession;
-import androidx.core.app.JobIntentService;
 import androidx.core.content.FileProvider;
 import androidx.preference.PreferenceManager;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.request.target.SimpleTarget;
+import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
 import org.fox.ttrss.widget.SmallWidgetProvider;
-import org.fox.ttrss.widget.WidgetUpdateService;
+import org.fox.ttrss.widget.WidgetUpdateWorker;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.select.Elements;
@@ -269,21 +271,13 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
         return m_smallScreenMode;
     }
 
-    @SuppressWarnings("deprecation")
     public boolean isPortrait() {
-        Display display = getWindowManager().getDefaultDisplay();
-
-        int width = display.getWidth();
-        int height = display.getHeight();
-
-        return width < height;
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
     }
 
-    @SuppressLint({"NewApi", "ServiceCast"})
-    @SuppressWarnings("deprecation")
     public void copyToClipboard(String str) {
-        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        clipboard.setText(str);
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("ttrss", str));
 
         Snackbar.make(findViewById(android.R.id.content), R.string.text_copied_to_clipboard, Snackbar.LENGTH_SHORT)
                 .setAction(R.string.dialog_close, v -> {
@@ -361,7 +355,7 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
                 .load(url)
                 .skipMemoryCache(false)
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .into(new SimpleTarget<Bitmap>() {
+                .into(new CustomTarget<Bitmap>() {
                     @Override
                     public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
                         Log.d(TAG, "image resource ready: " + resource);
@@ -374,10 +368,10 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
 
                                 File file = new File(shareFolder, "shared.png");
 
-                                FileOutputStream stream = new FileOutputStream(file);
-                                resource.compress(Bitmap.CompressFormat.PNG, 90, stream);
-                                stream.flush();
-                                stream.close();
+                                try (FileOutputStream stream = new FileOutputStream(file)) {
+                                    resource.compress(Bitmap.CompressFormat.PNG, 90, stream);
+                                    stream.flush();
+                                }
 
                                 Uri shareUri = FileProvider.getUriForFile(CommonActivity.this,
                                         "org.fox.ttrss.SharedFileProvider", file);
@@ -398,7 +392,30 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
                             toast(getString(R.string.img_share_failed_to_load));
                         }
                     }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
                 });
+    }
+
+    private void openUriWithPackage(Uri uri, String packageName) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+        intent.setPackage(packageName);
+
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            e.printStackTrace();
+
+            // fall back to the system default handler
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception fallbackException) {
+                fallbackException.printStackTrace();
+                toast(fallbackException.getMessage());
+            }
+        }
     }
 
     private void openUriWithCustomTab(Uri uri) {
@@ -431,8 +448,8 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
 
     // uses chrome custom tabs when available
     public void openUri(Uri uri) {
-        boolean enableCustomTabs = m_prefs.getBoolean("enable_custom_tabs", true);
-        final boolean askEveryTime = m_prefs.getBoolean("custom_tabs_ask_always", true);
+        // Empty article links must not become a bare "https:" browser intent.
+        if (uri == null || uri.toString().trim().isEmpty()) return;
 
         if (uri.getScheme() == null) {
             try {
@@ -442,9 +459,22 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
             }
         }
 
+        if (("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                && (uri.getHost() == null || uri.getHost().isEmpty())) return;
+
+        boolean enableCustomTabs = m_prefs.getBoolean("enable_custom_tabs", true);
+        final boolean askEveryTime = m_prefs.getBoolean("custom_tabs_ask_always", true);
+
         final Uri finalUri = uri;
 
         Log.d(TAG, "openUri=" + uri + "; enableCustomTabs=" + enableCustomTabs + "; customTabClient=" + m_customTabClient);
+
+        String preferredBrowser = m_prefs.getString("preferred_browser", "");
+
+        if (!TextUtils.isEmpty(preferredBrowser)) {
+            openUriWithPackage(finalUri, preferredBrowser);
+            return;
+        }
 
         if (enableCustomTabs && m_customTabClient != null) {
 
@@ -586,7 +616,31 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
     }
 
     public static void requestWidgetUpdate(Context context) {
-        JobIntentService.enqueueWork(context.getApplicationContext(), WidgetUpdateService.class, 0, new Intent());
+        WidgetUpdateWorker.enqueue(context);
+    }
+
+    // On API 34+ activity transitions are configured on the activity being opened/closed (in its
+    // onCreate) via overrideActivityTransition; the deprecated overridePendingTransition only
+    // applies below API 34.
+    @SuppressWarnings("deprecation")
+    protected void overridePendingTransitionCompat(int enterAnim, int exitAnim) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overridePendingTransition(enterAnim, exitAnim);
+        }
+    }
+
+    @SuppressLint("InlinedApi")
+    protected void setOpenActivityTransition(int enterAnim, int exitAnim) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, enterAnim, exitAnim);
+        }
+    }
+
+    @SuppressLint("InlinedApi")
+    protected void setCloseActivityTransition(int enterAnim, int exitAnim) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, enterAnim, exitAnim);
+        }
     }
 
     static public int dpToPx(Context context, int dp) {
@@ -595,4 +649,3 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
     }
 
 }
-

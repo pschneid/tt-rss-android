@@ -1,18 +1,19 @@
 package org.fox.ttrss;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.graphics.Point;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
-import android.view.Display;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -22,10 +23,13 @@ import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.ActionMode;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
+import androidx.core.os.BundleCompat;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.PreferenceManager;
 
@@ -54,6 +58,23 @@ import java.util.stream.Collectors;
 @SuppressLint("StaticFieldLeak")
 public class OnlineActivity extends CommonActivity {
     private static final String TAG = OnlineActivity.class.getSimpleName();
+    private static final Gson GSON = new Gson();
+    private static final Type LABEL_LIST_TYPE = new TypeToken<List<Label>>() {}.getType();
+    private static final Type STRING_MAP_TYPE = new TypeToken<Map<String, String>>() {}.getType();
+
+    // URL already checked against ACCESS_LOCAL_NETWORK during this process
+    private static String s_localNetworkCheckedUrl;
+
+    private boolean m_pendingLoginRefresh;
+    private OnLoginFinishedListener m_pendingLoginListener;
+
+    private final ActivityResultLauncher<String> m_localNetworkPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!granted)
+                    toast(R.string.local_network_denied);
+
+                login(m_pendingLoginRefresh, m_pendingLoginListener);
+            });
 
     protected SharedPreferences m_prefs;
     protected Menu m_menu;
@@ -202,7 +223,7 @@ public class OnlineActivity extends CommonActivity {
         setSupportActionBar(toolbar);
 
         if (savedInstanceState != null) {
-            m_activeFeed = savedInstanceState.getParcelable("m_activeFeed");
+            m_activeFeed = BundleCompat.getParcelable(savedInstanceState, "m_activeFeed", Feed.class);
         }
 
         m_headlinesActionModeCallback = new HeadlinesActionModeCallback();
@@ -235,13 +256,15 @@ public class OnlineActivity extends CommonActivity {
 
                         Intent intent = new Intent(OnlineActivity.this,
                                 PreferencesActivity.class);
-                        startActivityForResult(intent, 0);
+                        startActivity(intent);
                     })
                     .setNegativeButton(R.string.cancel, (dialog, id) -> dialog.cancel());
 
             Dialog alert = builder.create();
             alert.show();
 
+        } else if (needsLocalNetworkCheck()) {
+            checkLocalNetworkAccess(refresh, listener);
         } else {
             setLoadingStatus(R.string.login_in_progress);
 
@@ -258,6 +281,40 @@ public class OnlineActivity extends CommonActivity {
         }
     }
 
+    private boolean needsLocalNetworkCheck() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                && !m_prefs.getString("ttrss_url", "").trim().equals(s_localNetworkCheckedUrl)
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK)
+                != PackageManager.PERMISSION_GRANTED;
+    }
+
+    @SuppressLint("InlinedApi")
+    private void checkLocalNetworkAccess(boolean refresh, OnLoginFinishedListener listener) {
+        setLoadingStatus(R.string.login_in_progress);
+
+        String url = m_prefs.getString("ttrss_url", "").trim();
+
+        new Thread(() -> {
+            boolean isLocal = LocalNetworkHosts.isLocalUrl(url);
+
+            runOnUiThread(() -> {
+                if (isDestroyed())
+                    return;
+
+                boolean firstCheck = !url.equals(s_localNetworkCheckedUrl);
+                s_localNetworkCheckedUrl = url;
+
+                if (isLocal && firstCheck) {
+                    m_pendingLoginRefresh = refresh;
+                    m_pendingLoginListener = listener;
+                    m_localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+                } else {
+                    login(refresh, listener);
+                }
+            });
+        }).start();
+    }
+
     protected void loginSuccess(boolean refresh) {
         setLoadingStatus(R.string.blank);
 
@@ -266,8 +323,8 @@ public class OnlineActivity extends CommonActivity {
         Intent intent = new Intent(OnlineActivity.this, MasterActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
 
-        startActivityForResult(intent, 0);
-        overridePendingTransition(0, 0);
+        startActivity(intent);
+        overridePendingTransitionCompat(0, 0);
 
         finish();
     }
@@ -370,7 +427,7 @@ public class OnlineActivity extends CommonActivity {
         int itemId = item.getItemId();
         if (itemId == R.id.subscribe_to_feed) {
             Intent subscribe = new Intent(OnlineActivity.this, SubscribeActivity.class);
-            startActivityForResult(subscribe, 0);
+            startActivity(subscribe);
             return true;
         } else if (itemId == R.id.toggle_attachments) {
             if (activeArticle != null)
@@ -386,7 +443,7 @@ public class OnlineActivity extends CommonActivity {
         } else if (itemId == R.id.preferences) {
             Intent intent = new Intent(OnlineActivity.this,
                     PreferencesActivity.class);
-            startActivityForResult(intent, 0);
+            startActivity(intent);
             return true;
         } else if (itemId == R.id.search) {
             final EditText edit = new EditText(this);
@@ -684,9 +741,7 @@ public class OnlineActivity extends CommonActivity {
             @Override
             protected void onPostExecute(JsonElement result) {
                 if (result != null) {
-                    Type listType = new TypeToken<List<Label>>() {
-                    }.getType();
-                    final List<Label> labels = new Gson().fromJson(result, listType);
+                    final List<Label> labels = GSON.fromJson(result, LABEL_LIST_TYPE);
 
                     CharSequence[] items = new CharSequence[labels.size()];
                     final int[] itemIds = new int[labels.size()];
@@ -743,7 +798,7 @@ public class OnlineActivity extends CommonActivity {
     }
 
     protected void logout() {
-        setSessionId(null);
+        setSessionId(null); // also clears m_sessionValid via setSessionId()
 
         setLoadingStatus(R.string.login_ready);
 
@@ -751,7 +806,7 @@ public class OnlineActivity extends CommonActivity {
     }
 
     protected void loginFailure() {
-        setSessionId(null);
+        setSessionId(null); // also clears m_sessionValid via setSessionId()
         initMenu();
     }
 
@@ -759,7 +814,14 @@ public class OnlineActivity extends CommonActivity {
     public void onResume() {
         super.onResume();
 
-        if (getSessionId() == null) {
+        // Don't trust a sessionId merely because it's non-null. Since 5e5d64e4
+        // the sessionId is persisted and rehydrated after process death, so
+        // getSessionId() != null no longer implies "we are authenticated this
+        // session". Require a login verified in *this* process, otherwise
+        // call login() which sends the stored user/password. Reusing a stale
+        // sid caused every subsequent API call to fail with NOT_LOGGED_IN,
+        // leaving the app stuck on a blank list after a force-close/reopen.
+        if (getSessionId() == null || !Application.getInstance().isSessionValid()) {
             login();
         } else {
             loginSuccess(false);
@@ -925,6 +987,7 @@ public class OnlineActivity extends CommonActivity {
         Log.d(TAG, "catchupFeed=" + feed + "; mode=" + mode + "; search=" + searchQuery);
 
         ApiRequest req = new ApiRequest(getApplicationContext()) {
+            @Override
             protected void onPostExecute(JsonElement result) {
                 if (refreshAfter)
                     refresh();
@@ -993,6 +1056,7 @@ public class OnlineActivity extends CommonActivity {
 
     public void setArticlesField(final List<Article> articles, int field, int mode) {
         ApiRequest req = new ApiRequest(getApplicationContext()) {
+            @Override
             protected void onPostExecute(JsonElement result) {
                 if (m_lastError == ApiCommon.ApiError.SUCCESS) {
 
@@ -1093,7 +1157,7 @@ public class OnlineActivity extends CommonActivity {
     // this may be called after activity has been destroyed (i.e. long asynctask)
     protected void initMenu() {
         if (m_menu != null) {
-            if (getSessionId() != null) {
+            if (Application.getInstance().isSessionValid()) {
                 m_menu.setGroupVisible(R.id.menu_group_feeds, true);
                 m_menu.setGroupVisible(R.id.menu_group_headlines, true);
                 m_menu.setGroupVisible(R.id.menu_group_article, true);
@@ -1176,6 +1240,7 @@ public class OnlineActivity extends CommonActivity {
             m_listener = listener;
         }
 
+        @Override
         @SuppressLint("StaticFieldLeak")
         protected void onPostExecute(JsonElement result) {
             if (result != null) {
@@ -1184,6 +1249,11 @@ public class OnlineActivity extends CommonActivity {
 
                     if (content != null) {
                         setSessionId(content.get("session_id").getAsString());
+                        // We just authenticated with the server in this process, so the
+                        // sessionId is known-good. This lets onResume() skip re-login
+                        // while the process stays alive (e.g. rotation, returning
+                        // from background).
+                        Application.getInstance().setSessionValid(true);
 
                         JsonElement apiLevel = content.get("api_level");
 
@@ -1199,9 +1269,7 @@ public class OnlineActivity extends CommonActivity {
                                 // daemon_is_running, icons_dir, etc...
                                 JsonObject config = content.get("config").getAsJsonObject();
 
-                                Type hashType = new TypeToken<Map<String, String>>() {
-                                }.getType();
-                                Map<String, String> customSortTypes = new Gson().fromJson(config.get("custom_sort_types"), hashType);
+                                Map<String, String> customSortTypes = GSON.fromJson(config.get("custom_sort_types"), STRING_MAP_TYPE);
 
                                 setCustomSortModes(customSortTypes);
                             }
@@ -1215,6 +1283,7 @@ public class OnlineActivity extends CommonActivity {
                         } else {
 
                             ApiRequest req = new ApiRequest(OnlineActivity.this) {
+                                @Override
                                 protected void onPostExecute(JsonElement result) {
                                     setApiLevel(0);
 
@@ -1267,7 +1336,7 @@ public class OnlineActivity extends CommonActivity {
                 }
             }
 
-            setSessionId(null);
+            setSessionId(null); // also clears m_sessionValid via setSessionId()
 
             if (m_lastErrorMessage != null) {
                 setLoadingStatus(getString(getErrorMessage()) + "\n\n" + m_lastErrorMessage);
@@ -1327,11 +1396,10 @@ public class OnlineActivity extends CommonActivity {
     }
 
     public int getResizeWidth() {
-        Display display = getWindowManager().getDefaultDisplay();
-        Point size = new Point();
-        display.getSize(size);
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
 
-        return size.x > size.y ? (int) (size.y * 0.75) : (int) (size.x * 0.75);
+        return metrics.widthPixels > metrics.heightPixels
+                ? (int) (metrics.heightPixels * 0.75) : (int) (metrics.widthPixels * 0.75);
     }
 
 

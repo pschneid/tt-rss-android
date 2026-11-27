@@ -11,6 +11,8 @@ import android.util.Log;
 import android.view.MenuItem;
 import android.view.View;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
@@ -20,7 +22,6 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
-import androidx.preference.PreferenceManager;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -36,24 +37,33 @@ import java.util.LinkedHashMap;
 public class MasterActivity extends OnlineActivity implements HeadlinesEventListener {
     private static final String TAG = MasterActivity.class.getSimpleName();
 
-    private static final int HEADLINES_REQUEST = 1;
+    private final ActivityResultLauncher<Intent> m_headlinesLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
 
-    protected SharedPreferences m_prefs;
+                if (hf != null) {
+                    Article activeArticle = Application.getArticlesModel().getActiveArticle();
+
+                    if (activeArticle != null) {
+                        Log.d(TAG, "got back from detail activity, scrolling to active article=" + activeArticle);
+                        hf.scrollToArticle(activeArticle);
+                    }
+                }
+            });
+
     protected long m_lastRefresh = 0;
     protected long m_lastWidgetRefresh = 0;
 
     private ActionBarDrawerToggle m_drawerToggle;
     private DrawerLayout m_drawerLayout;
+    private CategoryBackCallback m_categoryBackCallback;
 
     @SuppressLint("NewApi")
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        m_prefs = PreferenceManager
-                .getDefaultSharedPreferences(getApplicationContext());
-
-        setAppTheme(m_prefs);
-
         super.onCreate(savedInstanceState);
+
+        setOpenActivityTransition(0, 0);
 
         if (m_prefs.getBoolean("force_phone_layout", false)) {
             setContentView(R.layout.activity_master_phone);
@@ -77,6 +87,9 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
         m_loadingProgress = findViewById(R.id.loading_progress);
 
         m_drawerLayout = findViewById(R.id.headlines_drawer);
+        m_categoryBackCallback = new CategoryBackCallback(m_drawerLayout,
+                getSupportFragmentManager(), () -> getActiveFeed() != null);
+        getOnBackPressedDispatcher().addCallback(this, m_categoryBackCallback);
 
         if (m_drawerLayout != null) {
 
@@ -242,11 +255,25 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
         }
     }
 
+    @Override
     protected void onPostCreate(Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);
 
         // Sync the toggle state after onRestoreInstanceState has occurred.
         if (m_drawerToggle != null) m_drawerToggle.syncState();
+        m_categoryBackCallback.updateEnabled();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (m_categoryBackCallback != null) m_categoryBackCallback.dispose();
+        super.onDestroy();
+    }
+
+    @Override
+    public void setActiveFeed(Feed feed) {
+        super.setActiveFeed(feed);
+        if (m_categoryBackCallback != null) m_categoryBackCallback.updateEnabled();
     }
 
     @Override
@@ -330,7 +357,7 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
             int selectedIndex = 0;
 
             for (CharSequence tmp : sortNames) {
-                if (tmp.equals(currentMode)) {
+                if (currentMode.contentEquals(tmp)) {
                     selectedIndex = i;
                     break;
                 }
@@ -368,22 +395,6 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
     }
 
     @Override
-    public void onBackPressed() {
-        if (m_drawerLayout != null && !m_drawerLayout.isDrawerOpen(GravityCompat.START) &&
-                (getSupportFragmentManager().getBackStackEntryCount() > 0 || getActiveFeed() != null)) {
-
-            m_drawerLayout.openDrawer(GravityCompat.START);
-        } else {
-            try {
-                super.onBackPressed();
-            } catch (IllegalStateException e) {
-                // java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
-                e.printStackTrace();
-            }
-        }
-    }
-
-    @Override
     protected void loginSuccess(boolean refresh) {
         invalidateOptionsMenu();
 
@@ -394,10 +405,14 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
     public void onResume() {
         super.onResume();
 
+        m_categoryBackCallback.updateEnabled();
         invalidateOptionsMenu();
     }
 
+    @Override
     public void onArticleSelected(Article article) {
+        if (article == null || article.id < 0) return;
+
         Article articleClone = new Article(article);
 
         if (articleClone.unread) {
@@ -413,8 +428,8 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
             Intent intent = new Intent(MasterActivity.this, DetailActivity.class);
             intent.putExtra("feed", getActiveFeed());
 
-            startActivityForResult(intent, HEADLINES_REQUEST);
-            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+            m_headlinesLauncher.launch(intent);
+            overridePendingTransitionCompat(R.anim.slide_in_right, R.anim.slide_out_left);
         }
     }
 
@@ -443,28 +458,9 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
         setLoadingProgress(progress);
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-
-        Log.d(TAG, "onActivityResult:" + requestCode + " " + resultCode + " " + data);
-
-        if (requestCode == HEADLINES_REQUEST) {
-            HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-
-            if (hf != null) {
-                Article activeArticle = Application.getArticlesModel().getActiveArticle();
-
-                if (activeArticle != null) {
-                    Log.d(TAG, "got back from detail activity, scrolling to active article=" + activeArticle);
-                    hf.scrollToArticle(activeArticle);
-                }
-            }
-        }
-    }
-
     public void unsubscribeFeed(final Feed feed) {
         ApiRequest req = new ApiRequest(getApplicationContext()) {
+            @Override
             protected void onPostExecute(JsonElement result) {
                 refresh();
             }
