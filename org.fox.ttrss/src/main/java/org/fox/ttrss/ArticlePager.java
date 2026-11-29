@@ -30,8 +30,9 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
     private OnlineActivity m_activity;
     private Feed m_feed;
     private ViewPager2 m_pager;
+    private ViewPager2.OnPageChangeCallback m_pageChangeCallback;
 
-    private static class PagerAdapter extends DiffFragmentStateAdapter<Article> {
+    static class PagerAdapter extends DiffFragmentStateAdapter<Article> {
 
         public PagerAdapter(@NonNull Fragment fragment) {
             super(fragment, new ArticleDiffItemCallback());
@@ -80,15 +81,40 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
         m_adapter = new PagerAdapter(this);
         m_adapter.submitList(Application.getArticles());
 
+        m_pager = view.findViewById(R.id.article_pager);
+
+        m_pager.setAdapter(m_adapter);
+        m_pager.setOffscreenPageLimit(3);
+
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+        m_pager.setUserInputEnabled(prefs.getBoolean("move_between_articles", true));
+
+        final ViewPager2 pager = m_pager;
+        m_pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                if (m_pager != pager) return;
+
+                Log.d(TAG, "onPageSelected: " + position);
+
+                // wtf
+                if (position != -1) {
+                    Article article = Application.getArticles().get(position);
+
+                    m_listener.onArticleSelected(article);
+                }
+            }
+        };
+        m_pager.registerOnPageChangeCallback(m_pageChangeCallback);
+
         ArticleModel model = Application.getArticlesModel();
 
-        // deal with further updates
-        model.getArticles().observe(getActivity(), articles -> {
+        model.getArticles().observe(getViewLifecycleOwner(), articles -> {
             Log.d(TAG, "observed article list size=" + articles.size());
             m_adapter.submitList(articles);
         });
 
-        model.getActive().observe(getActivity(), (activeArticle) -> {
+        model.getActive().observe(getViewLifecycleOwner(), (activeArticle) -> {
             Log.d(TAG, "observed active article=" + activeArticle);
 
             if (activeArticle != null) {
@@ -99,29 +125,20 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
             }
         });
 
-        m_pager = view.findViewById(R.id.article_pager);
-
-        m_pager.setAdapter(m_adapter);
-        m_pager.setOffscreenPageLimit(3);
-
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
-        m_pager.setUserInputEnabled(prefs.getBoolean("move_between_articles", true));
-
-        m_pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
-            @Override
-            public void onPageSelected(int position) {
-                Log.d(TAG, "onPageSelected: " + position);
-
-                // wtf
-                if (position != -1) {
-                    Article article = Application.getArticles().get(position);
-
-                    m_listener.onArticleSelected(article);
-                }
-            }
-        });
-
         return view;
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (m_pager != null) {
+            if (m_pageChangeCallback != null)
+                m_pager.unregisterOnPageChangeCallback(m_pageChangeCallback);
+            m_pager.setAdapter(null);
+        }
+        m_pageChangeCallback = null;
+        m_pager = null;
+        m_adapter = null;
+        super.onDestroyView();
     }
 
     @Override
@@ -141,6 +158,8 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
     }
 
     public void switchToArticle(boolean next) {
+        if (m_pager == null) return;
+
         int position = m_pager.getCurrentItem();
 
         if (position != -1) {

@@ -92,6 +92,7 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
     }
 
     @SuppressLint({"NewApi", "SimpleDateFormat"})
+    @SuppressWarnings("ReferenceEquality") // Callback guards require the exact WebView instance.
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, final Bundle savedInstanceState) {
 
@@ -225,6 +226,8 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
         m_web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (view != m_web) return true;
+
                 if (!request.isForMainFrame()) {
                     return false;
                 }
@@ -243,14 +246,18 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
 
             @Override
             public void onScaleChanged(WebView view, float oldScale, float newScale) {
+                if (view != m_web) return;
+
                 super.onScaleChanged(view, oldScale, newScale);
-                if (m_web instanceof ZoomableNestedScrollWebView) {
-                    ((ZoomableNestedScrollWebView) m_web).setCurrentScale(newScale);
+                if (view instanceof ZoomableNestedScrollWebView web) {
+                    web.setCurrentScale(newScale);
                 }
             }
         });
 
         m_web.setOnLongClickListener(v -> {
+            if (v != m_web) return false;
+
             HitTestResult result = ((WebView) v).getHitTestResult();
 
             if (result.getType() == HitTestResult.IMAGE_TYPE || result.getType() == HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
@@ -379,6 +386,23 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
             e.printStackTrace();
         }
 
+    }
+
+    @Override
+    public void onDestroyView() {
+        WebView web = m_web;
+        m_web = null;
+        if (web != null) {
+            web.stopLoading();
+            web.setWebViewClient(null);
+            web.setOnLongClickListener(null);
+            unregisterForContextMenu(web);
+            if (web.getParent() instanceof ViewGroup parent) {
+                parent.removeView(web);
+            }
+            web.destroy();
+        }
+        super.onDestroyView();
     }
 
     @Override
