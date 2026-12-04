@@ -2,6 +2,7 @@ package org.fox.ttrss;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -42,6 +43,20 @@ import java.util.List;
 public class ArticlePagerTest {
     @Rule
     public InstantTaskExecutorRule taskExecutorRule = new InstantTaskExecutorRule();
+
+    @Test
+    public void recoveredArticleKeepsItsOwnIdentityInsteadOfReusingFirstPagesFragment() {
+        ArticlePager.PagerAdapter adapter = mock(ArticlePager.PagerAdapter.class, CALLS_REAL_METHODS);
+        Article first = new Article(42);
+        Article selected = new Article(99);
+        doReturn(List.of(first, selected)).when(adapter).getCurrentList();
+        long selectedId = adapter.getItemId(1);
+
+        doReturn(List.of(selected)).when(adapter).getCurrentList();
+        assertEquals(selectedId, adapter.getItemId(0));
+        assertTrue(adapter.containsItem(selectedId));
+        assertFalse(adapter.containsItem(first.id));
+    }
 
     @Test
     public void destroyingViewRemovesObserversAndDetachesPager() {

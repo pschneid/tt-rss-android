@@ -163,7 +163,7 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
                 HashMap<String, String> map = new HashMap<>();
                 map.put("op", "login");
                 map.put("user", m_prefs.getString("login", "").trim());
-                map.put("password", m_prefs.getString("password", "").trim());
+                map.put("password", m_prefs.getString("password", ""));
 
                 lr.execute(map);
             }
@@ -398,7 +398,7 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
     protected void loginSuccess(boolean refresh) {
         invalidateOptionsMenu();
 
-        if (refresh) refresh();
+        if (refresh || Application.getArticlesModel().isRecoveredArticle()) refresh();
     }
 
     @Override
@@ -427,6 +427,7 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
         } else {
             Intent intent = new Intent(MasterActivity.this, DetailActivity.class);
             intent.putExtra("feed", getActiveFeed());
+            intent.putExtra("openedArticleId", article.id);
 
             m_headlinesLauncher.launch(intent);
             overridePendingTransitionCompat(R.anim.slide_in_right, R.anim.slide_out_left);

@@ -58,9 +58,6 @@ public class RootCategoriesModel extends FeedsModel {
                     return;
                 }
 
-                if (BuildConfig.DEBUG)
-                    Log.d(TAG, "got result=" + result);
-
                 try {
                     JsonArray content = result.getAsJsonArray();
                     if (content != null) {
@@ -108,9 +105,6 @@ public class RootCategoriesModel extends FeedsModel {
                 m_isLoading.postValue(false);
                 return;
             }
-
-            if (BuildConfig.DEBUG)
-                Log.d(TAG, "got result=" + result);
 
             boolean unreadOnly = m_prefs.getBoolean("show_unread_only", true);
 

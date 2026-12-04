@@ -49,7 +49,7 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         final View view = inflater.inflate(R.layout.fragment_gallery_entry, container, false);
 
-        Log.d(TAG, "called for URL: " + m_url + " Cover: " + m_coverUrl);
+        Log.d(TAG, "Loading video");
 
         ImageView imgView = view.findViewById(R.id.flavor_image);
 

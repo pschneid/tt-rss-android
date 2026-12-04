@@ -1170,7 +1170,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
                         Size size = m_headlinesFragmentModel.getFlavorImageSizes().get(article.flavorImageUri);
 
                         if (BuildConfig.DEBUG)
-                            Log.d(TAG, "using cached resource size for " + article.flavorImageUri + " " + size.getWidth() + "x" + size.getHeight());
+                            Log.d(TAG, "using cached resource size: " + size.getWidth() + "x" + size.getHeight());
 
                         if (size.getWidth() > FLAVOR_IMG_MIN_SIZE && size.getHeight() > FLAVOR_IMG_MIN_SIZE) {
                             loadFlavorImage(article, holder, maxImageHeight);
@@ -1178,7 +1178,7 @@ public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
                     } else {
                         if (BuildConfig.DEBUG)
-                            Log.d(TAG, "checking resource size for " + article.flavorImageUri);
+                            Log.d(TAG, "checking resource size");
                         checkImageAndLoad(article, holder, maxImageHeight);
                     }
                 }

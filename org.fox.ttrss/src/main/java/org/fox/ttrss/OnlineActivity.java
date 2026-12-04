@@ -273,7 +273,7 @@ public class OnlineActivity extends CommonActivity {
             HashMap<String, String> map = new HashMap<>();
             map.put("op", "login");
             map.put("user", m_prefs.getString("login", "").trim());
-            map.put("password", m_prefs.getString("password", "").trim());
+            map.put("password", m_prefs.getString("password", ""));
 
             ar.execute(map);
 
@@ -1291,7 +1291,7 @@ public class OnlineActivity extends CommonActivity {
                                         try {
                                             setApiLevel(result.getAsJsonObject().get("level").getAsInt());
                                         } catch (Exception e) {
-                                            e.printStackTrace();
+                                            Log.w(TAG, "Could not read API level response");
                                         }
                                     } else if (m_lastError != ApiCommon.ApiError.API_UNKNOWN_METHOD) {
                                         // Unknown method means old tt-rss, in that case we assume API 0 and continue
@@ -1332,7 +1332,7 @@ public class OnlineActivity extends CommonActivity {
                     }
 
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    Log.w(TAG, "Could not read login response");
                 }
             }
 

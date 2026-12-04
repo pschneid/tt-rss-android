@@ -68,7 +68,8 @@ public class ApiCommon {
     public enum ApiError {
         SUCCESS, UNKNOWN_ERROR, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_BAD_REQUEST,
         HTTP_SERVER_ERROR, HTTP_OTHER_ERROR, SSL_REJECTED, SSL_HOSTNAME_REJECTED, PARSE_ERROR, IO_ERROR, OTHER_ERROR, API_DISABLED,
-        API_UNKNOWN, LOGIN_FAILED, INVALID_URL, API_INCORRECT_USAGE, NETWORK_UNAVAILABLE, API_UNKNOWN_METHOD
+        API_UNKNOWN, LOGIN_FAILED, INVALID_URL, API_INCORRECT_USAGE, NETWORK_UNAVAILABLE, API_UNKNOWN_METHOD,
+        ARTICLE_NOT_FOUND
     }
 
     public static int getErrorMessage(ApiError error) {
@@ -113,6 +114,8 @@ public class ApiCommon {
                 return R.string.error_api_incorrect_usage;
             case NETWORK_UNAVAILABLE:
                 return R.string.error_network_unavailable;
+            case ARTICLE_NOT_FOUND:
+                return R.string.article_recovery_not_found;
             default:
                 Log.d(TAG, "getErrorMessage: unknown error code=" + error);
                 return R.string.error_unknown;
@@ -140,7 +143,7 @@ public class ApiCommon {
             String payload = GSON.toJson(new HashMap<>(m_params));
             String apiUrl = m_prefs.getString("ttrss_url", "").trim() + "/api/";
 
-            if (m_transportDebugging) Log.d(TAG, ">>> " + payload + " -> " + apiUrl);
+            if (m_transportDebugging) Log.d(TAG, ">>> API request");
 
             Request.Builder requestBuilder = new Request.Builder()
                     .url(apiUrl)
@@ -149,7 +152,7 @@ public class ApiCommon {
                     .post(RequestBody.create(payload, TYPE_JSON));
 
             String httpLogin = m_prefs.getString("http_login", "").trim();
-            String httpPassword = m_prefs.getString("http_password", "").trim();
+            String httpPassword = m_prefs.getString("http_password", "");
 
             if (!httpLogin.isEmpty()) {
                 if (m_transportDebugging) Log.d(TAG, "Using HTTP Basic authentication.");
@@ -160,16 +163,16 @@ public class ApiCommon {
             Request request = requestBuilder.build();
 
             try (Response response = CLIENT.newCall(request).execute()) {
+                if (m_transportDebugging) Log.d(TAG, "<<< HTTP status " + response.code());
 
                 if (response.isSuccessful()) {
                     String payloadReceived = response.body().string();
-
-                    if (m_transportDebugging) Log.d(TAG, "<<< " + payloadReceived);
 
                     JsonElement result = JsonParser.parseString(payloadReceived);
                     JsonObject resultObj = result.getAsJsonObject();
 
                     int statusCode = resultObj.get("status").getAsInt();
+                    if (m_transportDebugging) Log.d(TAG, "<<< API status " + statusCode);
 
                     caller.setStatusCode(statusCode);
 
@@ -196,7 +199,7 @@ public class ApiCommon {
                                     caller.setLastError(ApiError.API_UNKNOWN_METHOD);
                                     break;
                                 default:
-                                    Log.d(TAG, "Unknown API error: " + error);
+                                    Log.d(TAG, "Unknown API error");
                                     caller.setLastErrorMessage(error);
                                     caller.setLastError(ApiError.API_UNKNOWN);
                                     break;
@@ -234,7 +237,7 @@ public class ApiCommon {
         } catch (javax.net.ssl.SSLPeerUnverifiedException e) {
             caller.setLastError(ApiError.SSL_REJECTED);
             caller.setLastErrorMessage(e.getMessage());
-            e.printStackTrace();
+            Log.w(TAG, "API request failed: TLS peer verification");
         } catch (IOException e) {
             caller.setLastError(ApiError.IO_ERROR);
             caller.setLastErrorMessage(e.getMessage());
@@ -245,15 +248,14 @@ public class ApiCommon {
                 }
             }
 
-            e.printStackTrace();
+            Log.w(TAG, "API request failed: I/O error");
         } catch (com.google.gson.JsonSyntaxException e) {
             caller.setLastError(ApiError.PARSE_ERROR);
-            caller.setLastErrorMessage(e.getMessage());
-            e.printStackTrace();
+            Log.w(TAG, "API request failed: invalid JSON response");
         } catch (Exception e) {
             caller.setLastError(ApiError.OTHER_ERROR);
             caller.setLastErrorMessage(e.getMessage());
-            e.printStackTrace();
+            Log.w(TAG, "API request failed: " + e.getClass().getSimpleName());
         }
 
         return null;

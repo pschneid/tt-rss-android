@@ -93,7 +93,7 @@ public abstract class CommonShareActivity extends CommonActivity {
             };
 
             String login = m_prefs.getString("login", "").trim();
-            String password = m_prefs.getString("password", "").trim();
+            String password = m_prefs.getString("password", "");
 
             loginManager.logIn(this, requestId, login, password);
         }

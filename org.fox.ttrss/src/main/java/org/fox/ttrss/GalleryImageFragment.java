@@ -41,7 +41,7 @@ public class GalleryImageFragment extends GalleryBaseFragment {
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_gallery_entry, container, false);
 
-        Log.d(TAG, "called for URL: " + m_url);
+        Log.d(TAG, "Loading image");
 
         ImageView imgView = view.findViewById(R.id.flavor_image);
 

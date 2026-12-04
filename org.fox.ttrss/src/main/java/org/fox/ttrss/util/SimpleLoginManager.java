@@ -47,7 +47,7 @@ public abstract class SimpleLoginManager {
                                         m_apiLevel = result.getAsJsonObject()
                                                 .get("level").getAsInt();
                                     } catch (Exception e) {
-                                        e.printStackTrace();
+                                        Log.w(TAG, "Could not read API level response");
                                     }
                                 }
 
@@ -67,7 +67,7 @@ public abstract class SimpleLoginManager {
                     }
 
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    Log.w(TAG, "Could not read login response");
                 }
             }
 
@@ -84,7 +84,7 @@ public abstract class SimpleLoginManager {
         HashMap<String, String> map = new HashMap<>();
         map.put("op", "login");
         map.put("user", login.trim());
-        map.put("password", password.trim());
+        map.put("password", password);
 
         onLoggingIn(requestId);
 

@@ -43,6 +43,16 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
         }
 
         @Override
+        public long getItemId(int position) {
+            return getCurrentList().get(position).id;
+        }
+
+        @Override
+        public boolean containsItem(long itemId) {
+            return getCurrentList().stream().anyMatch(article -> article.id == itemId);
+        }
+
+        @Override
         @NonNull
         public Fragment createFragment(int position) {
             Article article = getItem(position);
@@ -97,8 +107,7 @@ public class ArticlePager extends androidx.fragment.app.Fragment {
 
                 Log.d(TAG, "onPageSelected: " + position);
 
-                // wtf
-                if (position != -1) {
+                if (position >= 0 && position < Application.getArticles().size()) {
                     Article article = Application.getArticles().get(position);
 
                     m_listener.onArticleSelected(article);

@@ -114,9 +114,6 @@ public class FeedsModel extends AndroidViewModel implements ApiCommon.ApiCaller 
                 return;
             }
 
-            if (BuildConfig.DEBUG)
-                Log.d(TAG, "got result=" + result);
-
             boolean unreadOnly = m_prefs.getBoolean("show_unread_only", true);
 
             try {

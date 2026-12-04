@@ -51,12 +51,14 @@ public class ArticleModel extends AndroidViewModel implements ApiCommon.ApiCalle
     private boolean m_append;
     private boolean m_lazyLoadEnabled = true;
     private MutableLiveData<Boolean> m_isLoading = new MutableLiveData<>(false);
-    private ExecutorService m_executor;
+    ExecutorService m_executor;
     private Handler m_mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable m_notifyArticles = this::notifyArticles;
     private MutableLiveData<Long> m_lastUpdate = new MutableLiveData<>(0L);
     private MutableLiveData<Integer> m_loadingProgress = new MutableLiveData<>(0);
     private MutableLiveData<Article> m_activeArticle = new MutableLiveData<>(null);
+    private final MutableLiveData<ApiCommon.ApiError> m_recoveryError = new MutableLiveData<>(null);
+    private boolean m_recoveredArticle;
 
     public ArticleModel(@NonNull Application application) {
         super(application);
@@ -152,6 +154,8 @@ public class ArticleModel extends AndroidViewModel implements ApiCommon.ApiCalle
         m_resizeWidth = resizeWidth;
 
         if (!append) {
+            m_recoveredArticle = false;
+            m_recoveryError.setValue(null);
 
             // reset search for a different feed
             if (m_feed != null && !m_feed.equals(feed))
@@ -179,6 +183,70 @@ public class ArticleModel extends AndroidViewModel implements ApiCommon.ApiCalle
     }
 
     public enum ArticlesSelection {ALL, NONE, UNREAD}
+
+    public LiveData<ApiCommon.ApiError> getRecoveryError() {
+        return m_recoveryError;
+    }
+
+    public boolean isRecoveredArticle() {
+        return m_recoveredArticle;
+    }
+
+    public void recoverArticle(int articleId, @NonNull Feed feed, int resizeWidth) {
+        final int generation = m_loadGeneration.incrementAndGet();
+        m_feed = new Feed(feed);
+        m_resizeWidth = resizeWidth;
+        m_append = false;
+        // A single recovered article is not a page of headlines. Reload the feed
+        // on return to the list instead of paginating from an invalid offset.
+        m_lazyLoadEnabled = false;
+        m_recoveryError.setValue(null);
+        m_isLoading.setValue(true);
+
+        HashMap<String, String> params = new HashMap<>();
+        params.put("op", "getArticle");
+        params.put("sid", org.fox.ttrss.Application.getInstance().getSessionId());
+        params.put("article_id", String.valueOf(articleId));
+
+        m_executor.execute(() -> {
+            LoadStatus status = new LoadStatus();
+            Article recovered = null;
+            try {
+                JsonElement result = ApiCommon.performRequest(getApplication(), params, status);
+                if (result != null && status.error == ApiCommon.ApiError.SUCCESS) {
+                    List<Article> articles = GSON.fromJson(result, ARTICLE_LIST_TYPE);
+                    recovered = articles.stream().filter(article -> article.id == articleId)
+                            .findFirst().orElse(null);
+                    if (recovered == null) {
+                        status.setLastError(ApiCommon.ApiError.ARTICLE_NOT_FOUND);
+                    } else {
+                        recovered.fixNullFields();
+                        recovered.collectMediaInfo();
+                        recovered.cleanupExcerpt();
+                    }
+                } else if (status.error == ApiCommon.ApiError.SUCCESS) {
+                    status.setLastError(ApiCommon.ApiError.PARSE_ERROR);
+                }
+            } catch (RuntimeException e) {
+                status.setLastError(ApiCommon.ApiError.PARSE_ERROR);
+                Log.w(TAG, "Could not read recovered article");
+            }
+
+            final Article article = recovered;
+            m_mainHandler.post(() -> {
+                if (generation != m_loadGeneration.get()) return;
+
+                if (status.error == ApiCommon.ApiError.SUCCESS && article != null) {
+                    m_recoveredArticle = true;
+                    m_articles.setValue(new ArrayList<>(java.util.Collections.singletonList(article)));
+                    setActive(article);
+                } else {
+                    m_recoveryError.setValue(status.error);
+                }
+                m_isLoading.setValue(false);
+            });
+        });
+    }
 
     public void setSelection(@NonNull ArticlesSelection select) {
         List<Article> articles = m_articles.getValue();

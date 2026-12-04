@@ -41,6 +41,7 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
 
     private SharedPreferences m_prefs;
     protected Article m_article;
+    private int m_articleId;
     private DetailActivity m_activity;
     private WebView m_web;
     //protected View m_fab;
@@ -49,6 +50,7 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
 
     public void initialize(Article article) {
         m_article = article;
+        m_articleId = article.id;
     }
 
     @Override
@@ -85,25 +87,39 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
         super.onCreate(savedInstanceState);
 
         if (savedInstanceState != null) {
-            int articleId = savedInstanceState.getInt("m_articleId");
-
-            m_article = Application.getArticlesModel().getById(articleId);
+            m_articleId = savedInstanceState.getInt("m_articleId");
+            m_article = Application.getArticlesModel().getById(m_articleId);
         }
     }
 
-    @SuppressLint({"NewApi", "SimpleDateFormat"})
-    @SuppressWarnings("ReferenceEquality") // Callback guards require the exact WebView instance.
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, final Bundle savedInstanceState) {
 
         final View view = inflater.inflate(R.layout.fragment_article, container, false);
+        m_web = view.findViewById(R.id.article_content);
 
-        // couldn't reinitialize state properly, might as well bail out
         if (m_article == null) {
-            m_activity.finish();
+            m_activity.requestArticleRecovery(m_articleId);
+            TextView title = view.findViewById(R.id.title);
+            if (title != null) title.setText(R.string.loading_message);
+            Application.getArticlesModel().getArticles().observe(getViewLifecycleOwner(), articles -> {
+                if (m_article != null) return;
+                Article restored = Application.getArticlesModel().getById(m_articleId);
+                if (restored != null) {
+                    m_article = restored;
+                    bindArticleView(view, savedInstanceState);
+                }
+            });
             return view;
         }
 
+        bindArticleView(view, savedInstanceState);
+        return view;
+    }
+
+    @SuppressLint({"NewApi", "SimpleDateFormat"})
+    @SuppressWarnings("ReferenceEquality") // Callback guards require the exact WebView instance.
+    private void bindArticleView(View view, Bundle savedInstanceState) {
         m_articleFontSize = m_prefs.getInt("article_font_size_sp_int", 16);
         m_articleSmallFontSize = Math.max(10, Math.min(18, m_articleFontSize - 2));
 
@@ -272,7 +288,6 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
 
         renderContent(savedInstanceState);
 
-        return view;
     }
 
     protected void renderContent(Bundle savedInstanceState) {
@@ -432,6 +447,6 @@ public class ArticleFragment extends androidx.fragment.app.Fragment {
     public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
 
-        out.putInt("m_articleId", m_article.id);
+        out.putInt("m_articleId", m_articleId);
     }
 }

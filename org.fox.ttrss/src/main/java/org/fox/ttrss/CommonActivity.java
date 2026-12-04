@@ -477,7 +477,7 @@ public class CommonActivity extends AppCompatActivity implements SharedPreferenc
 
         final Uri finalUri = uri;
 
-        Log.d(TAG, "openUri=" + uri + "; enableCustomTabs=" + enableCustomTabs + "; customTabClient=" + m_customTabClient);
+        Log.d(TAG, "openUri: enableCustomTabs=" + enableCustomTabs + "; customTabClient=" + m_customTabClient);
 
         String preferredBrowser = m_prefs.getString("preferred_browser", "");
 

@@ -19,6 +19,7 @@ import androidx.fragment.app.FragmentTransaction;
 
 import com.google.android.material.bottomappbar.BottomAppBar;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.snackbar.Snackbar;
 
 import org.fox.ttrss.types.Article;
 import org.fox.ttrss.types.Feed;
@@ -29,10 +30,15 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
     private static final String TAG = DetailActivity.class.getSimpleName();
     protected BottomAppBar m_bottomAppBar;
     private TextView m_articleCounter;
+    private int m_recoveryArticleId;
+    private Snackbar m_recoverySnackbar;
 
     @SuppressLint("NewApi")
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        if (savedInstanceState != null)
+            m_recoveryArticleId = savedInstanceState.getInt("m_recoveryArticleId");
+
         super.onCreate(savedInstanceState);
 
         setOpenActivityTransition(R.anim.slide_in_right, R.anim.slide_out_left);
@@ -132,6 +138,23 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
 
         m_articleCounter = findViewById(R.id.detail_article_counter);
 
+        ArticleModel articleModel = Application.getArticlesModel();
+        articleModel.getIsLoading().observe(this, this::setLoadingVisible);
+        articleModel.getRecoveryError().observe(this, error -> {
+            if (m_recoverySnackbar != null) {
+                m_recoverySnackbar.dismiss();
+                m_recoverySnackbar = null;
+            }
+            if (error != null) {
+                if (error == ApiCommon.ApiError.LOGIN_FAILED)
+                    Application.getInstance().setSessionValid(false);
+                m_recoverySnackbar = Snackbar.make(findViewById(android.R.id.content),
+                        ApiCommon.getErrorMessage(error), Snackbar.LENGTH_INDEFINITE)
+                        .setAction(R.string.reload, v -> retryArticleRecovery());
+                m_recoverySnackbar.show();
+            }
+        });
+
         if (m_bottomAppBar != null && m_articleCounter != null) {
             if (!m_prefs.getBoolean("enable_article_fab", true)) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) m_articleCounter.getLayoutParams();
@@ -173,6 +196,7 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
 
                 final Feed activeFeed = tmpFeed;
                 final int openedArticleId = i.getIntExtra("openedArticleId", 0);
+                m_recoveryArticleId = openedArticleId;
                 setActiveFeed(activeFeed);
 
                 FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
@@ -258,7 +282,38 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
 
         invalidateOptionsMenu();
 
-        if (refresh) refresh();
+        if (m_recoveryArticleId > 0
+                && Application.getArticlesModel().getById(m_recoveryArticleId) == null) {
+            retryArticleRecovery();
+        } else if (refresh) {
+            refresh();
+        }
+    }
+
+    void requestArticleRecovery(int articleId) {
+        if (m_recoveryArticleId == 0)
+            m_recoveryArticleId = articleId;
+    }
+
+    void retryArticleRecovery() {
+        if (!Application.getInstance().isSessionValid()) {
+            login();
+        } else if (!Application.getArticlesModel().isLoading() && getActiveFeed() != null) {
+            Application.getArticlesModel().recoverArticle(m_recoveryArticleId,
+                    getActiveFeed(), getResizeWidth());
+        }
+    }
+
+    @Override
+    protected void loginFailure() {
+        super.loginFailure();
+        if (m_recoveryArticleId > 0) {
+            if (m_recoverySnackbar != null) m_recoverySnackbar.dismiss();
+            m_recoverySnackbar = Snackbar.make(findViewById(android.R.id.content),
+                    R.string.error_login_failed, Snackbar.LENGTH_INDEFINITE)
+                    .setAction(R.string.reload, v -> retryArticleRecovery());
+            m_recoverySnackbar.show();
+        }
     }
 
     @Override
@@ -266,6 +321,8 @@ public class DetailActivity extends OnlineActivity implements HeadlinesEventList
         super.onSaveInstanceState(out);
 
         Application.getInstance().save(out);
+        Article active = Application.getArticlesModel().getActiveArticle();
+        out.putInt("m_recoveryArticleId", active != null ? active.id : m_recoveryArticleId);
     }
 
     @Override

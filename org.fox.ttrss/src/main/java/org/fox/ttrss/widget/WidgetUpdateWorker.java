@@ -108,7 +108,7 @@ public class WidgetUpdateWorker extends Worker {
                 HashMap<String, String> lmap = new HashMap<>();
                 lmap.put("op", "login");
                 lmap.put("user", m_prefs.getString("login", "").trim());
-                lmap.put("password", m_prefs.getString("password", "").trim());
+                lmap.put("password", m_prefs.getString("password", ""));
 
                 JsonElement loginResult = loginRequest.executeSync(lmap);
 
@@ -122,7 +122,7 @@ public class WidgetUpdateWorker extends Worker {
                             sessionId = content.get("session_id").getAsString();
                         }
                     } catch (Exception e) {
-                        e.printStackTrace();
+                        Log.w(TAG, "Could not read login response");
                     }
                 }
 

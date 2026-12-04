@@ -11,6 +11,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,6 +19,7 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,11 +28,58 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import org.fox.ttrss.types.Article;
+import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.LifecycleRegistry;
+import androidx.lifecycle.MutableLiveData;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
+import java.util.List;
 
 public class ArticleFragmentTest {
+    @Rule
+    public InstantTaskExecutorRule taskExecutorRule = new InstantTaskExecutorRule();
+
+    @Test
+    public void missingArticleWaitsForRecoveryWithoutFinishingAndCanSaveAgain() {
+        ArticleFixture fixture = new ArticleFixture();
+        fixture.fragment.m_article = null;
+        ArticleModel model = mock(ArticleModel.class);
+        MutableLiveData<List<Article>> articles = new MutableLiveData<>(List.of());
+        when(model.getArticles()).thenReturn(articles);
+        when(model.getById(42)).thenAnswer(invocation -> articles.getValue().stream()
+                .filter(article -> article.id == 42).findFirst().orElse(null));
+        LifecycleOwner owner = mock(LifecycleOwner.class);
+        LifecycleRegistry lifecycle = new LifecycleRegistry(owner);
+        when(owner.getLifecycle()).thenReturn(lifecycle);
+        doReturn(owner).when(fixture.fragment).getViewLifecycleOwner();
+        LayoutInflater inflater = mock(LayoutInflater.class);
+        ViewGroup container = mock(ViewGroup.class);
+        View root = mock(View.class);
+        WebView web = mock(WebView.class);
+        when(inflater.inflate(R.layout.fragment_article, container, false)).thenReturn(root);
+        when(root.findViewById(R.id.article_content)).thenReturn(web);
+
+        try (MockedStatic<Application> app = mockStatic(Application.class)) {
+            app.when(Application::getArticlesModel).thenReturn(model);
+            fixture.fragment.onCreateView(inflater, container, null);
+            lifecycle.setCurrentState(Lifecycle.State.STARTED);
+            verify(fixture.activity).requestArticleRecovery(42);
+            verify(fixture.activity, never()).finish();
+            Bundle saved = mock(Bundle.class);
+            fixture.fragment.onSaveInstanceState(saved);
+            verify(saved).putInt("m_articleId", 42);
+
+            Article restored = new Article(42);
+            articles.setValue(List.of(restored));
+            verify(web).setWebViewClient(any(WebViewClient.class));
+        }
+    }
+
     @Test
     public void destroyingViewStopsAndDetachesWebViewBeforeDestroyingIt() {
         ArticleFixture fixture = new ArticleFixture();

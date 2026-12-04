@@ -250,7 +250,7 @@ public class GalleryActivity extends CommonActivity {
         } else if (itemId == R.id.article_img_share) {
             if (url != null) {
                 if (entry.type == GalleryEntry.GalleryEntryType.TYPE_IMAGE) {
-                    Log.d(TAG, "image sharing image from URL=" + url);
+                    Log.d(TAG, "Sharing image");
 
                     shareImageFromUri(url);
                 }
